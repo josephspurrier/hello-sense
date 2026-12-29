@@ -1,3 +1,5 @@
+#import <UserNotifications/UserNotifications.h>
+
 #import <Bugsnag/Bugsnag.h>
 
 #import <SenseKit/SenseKit.h>
@@ -24,11 +26,12 @@
 
 #import "Sense-Swift.h"
 
-@interface HEMAppDelegate()
+@interface HEMAppDelegate() <UNUserNotificationCenterDelegate>
 
 @property (nonatomic, strong) PushNotificationService* pushService;
 @property (nonatomic, strong) NightModeService* nightModeService;
 @property (nonatomic, strong) HEMLocationService* locationService;
+@property (nonatomic, copy) NSDictionary* openedNotificationInfo;
 
 @end
 
@@ -44,6 +47,10 @@ static NSString* const HEMShortcutTypeAddAlarm = @"is.hello.sense.shortcut.addal
 static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.editalarms";
 
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)launchOptions {
+    // must be set before launch finishes to hear about the notification that
+    // launched the app
+    [[UNUserNotificationCenter currentNotificationCenter] setDelegate:self];
+
     // order matters
     [self configureProperties];
     [self configureAPI];
@@ -124,6 +131,9 @@ sourceApplication:(NSString *)sourceApplication
         [self loadTheme];
         [self syncData];
     }
+    // after loadTheme, which rebuilds every tab when the theme changes and would
+    // throw away wherever the notification navigated to
+    [self showOpenedNotification];
 }
     
 - (void)loadTheme {
@@ -307,18 +317,37 @@ sourceApplication:(NSString *)sourceApplication
 - (void)application:(UIApplication*)application
 didReceiveRemoteNotification:(nonnull NSDictionary *)userInfo
 fetchCompletionHandler:(nonnull void (^)(UIBackgroundFetchResult))completionHandler {
+    // opened notifications go to didReceiveNotificationResponse: instead
     DDLogVerbose(@"received remote notification %@ in background or foreground", userInfo);
-    UIBackgroundFetchResult result = UIBackgroundFetchResultNoData;
-    if ([application applicationState] == UIApplicationStateInactive) { // opened notification
-        PushNotification* notification = [[PushNotification alloc] initWithInfo:userInfo];
-        HEMShortcutAction action = [HEMShortcutService actionForNotification:notification];
-        if (action != HEMShortcutActionUnknown) {
-            [self performShortcutAction:action data:notification];
-            result = UIBackgroundFetchResultNewData;
+    completionHandler(UIBackgroundFetchResultNoData);
+}
+
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+didReceiveNotificationResponse:(UNNotificationResponse*)response
+         withCompletionHandler:(void (^)(void))completionHandler {
+    if ([[response actionIdentifier] isEqualToString:UNNotificationDefaultActionIdentifier]) {
+        [self setOpenedNotificationInfo:[[[[response notification] request] content] userInfo]];
+        // otherwise there may be no window yet, so wait to become active
+        if ([[UIApplication sharedApplication] applicationState] == UIApplicationStateActive) {
+            [self showOpenedNotification];
         }
-        [SENAnalytics trackPushNotification:notification];
     }
-    completionHandler(result);
+    completionHandler();
+}
+
+- (void)showOpenedNotification {
+    NSDictionary* info = [self openedNotificationInfo];
+    if (!info) {
+        return;
+    }
+    [self setOpenedNotificationInfo:nil];
+    
+    PushNotification* notification = [[PushNotification alloc] initWithInfo:info];
+    HEMShortcutAction action = [HEMShortcutService actionForNotification:notification];
+    if (action != HEMShortcutActionUnknown) {
+        [self performShortcutAction:action data:notification];
+    }
+    [SENAnalytics trackPushNotification:notification];
 }
 
 - (void)application:(UIApplication*)application didRegisterUserNotificationSettings:(nonnull UIUserNotificationSettings *)notificationSettings {

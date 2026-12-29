@@ -73,8 +73,10 @@ func (w *Worker) notifySleepScores(ctx context.Context) error {
 		key := n.Date.Format("2006-01-02")
 		body := fmt.Sprintf("You slept %d last night. Tap to see your timeline.", n.Score)
 		w.deliver(ctx, n.AccountID, kindSleepScore, key, push.Alert{
-			Title: "Your sleep score",
-			Body:  body,
+			Title:  "Your sleep score",
+			Body:   body,
+			Type:   "sleep_score",
+			Detail: key,
 		})
 	}
 	return nil
@@ -92,8 +94,10 @@ func (w *Worker) notifyPillBattery(ctx context.Context) error {
 	for _, p := range pills {
 		body := fmt.Sprintf("Your Sleep Pill's battery is at %d%%. Time to replace it.", p.Battery)
 		w.deliver(ctx, p.AccountID, kindPillBattery, key, push.Alert{
-			Title: "Sleep Pill battery low",
-			Body:  body,
+			Title:  "Sleep Pill battery low",
+			Body:   body,
+			Type:   "system",
+			Detail: "pill_battery",
 		})
 	}
 	return nil

@@ -335,13 +335,14 @@ extension MainViewController: ShortcutHandler {
                 if handler.canHandleAction(action: action) == true {
                     let _ = navigationController?.popToRootViewController(animated: false)
                     
-                    // attempt to dismiss what we can from selected tab before switching
+                    // attempt to dismiss what we can from selected tab before
+                    // switching. Pop even when something was presented: leaving
+                    // a pushed screen that hides the tab bar keeps it hidden.
                     if self.selectedViewController?.presentedViewController != nil {
                         self.selectedViewController?.dismiss(animated: false, completion: nil)
-                    } else {
-                        let selectedNav = self.selectedViewController as? UINavigationController
-                        let _ = selectedNav?.popToRootViewController(animated: false)
                     }
+                    let selectedNav = self.selectedViewController as? UINavigationController
+                    let _ = selectedNav?.popToRootViewController(animated: false)
                     
                     self.switchTab(tab: MainTab(rawValue: index)!)
                     self.shortcutHandler = handler

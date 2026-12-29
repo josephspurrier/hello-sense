@@ -174,9 +174,32 @@ func pad32(n *big.Int) []byte {
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // Alert is a user-visible notification.
+//
+// Type and Detail tell the app which screen a tap opens (PushNotification.swift
+// reads them as hlo-type and hlo-detail): "sleep_score" with the night as
+// YYYY-MM-DD, or "system" with "pill_battery". Without a Type a tap only opens
+// the app.
 type Alert struct {
-	Title string
-	Body  string
+	Title  string
+	Body   string
+	Type   string
+	Detail string
+}
+
+func (a Alert) payload() ([]byte, error) {
+	p := map[string]any{
+		"aps": map[string]any{
+			"alert": map[string]string{"title": a.Title, "body": a.Body},
+			"sound": "default",
+		},
+	}
+	if a.Type != "" {
+		p["hlo-type"] = a.Type
+	}
+	if a.Detail != "" {
+		p["hlo-detail"] = a.Detail
+	}
+	return json.Marshal(p)
 }
 
 // Send delivers one alert to one device token.
@@ -186,12 +209,7 @@ func (c *Client) Send(ctx context.Context, deviceToken string, a Alert) error {
 		return err
 	}
 
-	payload, err := json.Marshal(map[string]any{
-		"aps": map[string]any{
-			"alert": map[string]string{"title": a.Title, "body": a.Body},
-			"sound": "default",
-		},
-	})
+	payload, err := a.payload()
 	if err != nil {
 		return err
 	}
