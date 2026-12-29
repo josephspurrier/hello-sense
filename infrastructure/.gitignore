@@ -70,3 +70,6 @@ firmware/
 # Recovered device content, e.g. the SD-card sleep tones, which are not ours to
 # redistribute and may be private. Never commit them.
 export/
+
+# The suripu jar as deployed (SURIPU_JAR_DIR=./jars). Not ours to redistribute.
+jars/
