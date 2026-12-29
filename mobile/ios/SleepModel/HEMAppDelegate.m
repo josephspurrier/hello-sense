@@ -58,15 +58,23 @@ static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.edi
     [self deauthorizeIfNeeded];
     [self renewPushNotificationToken];
     [self listenForAuthorizationChanges];
-    [self createAndShowWindow];
+    // the window is created when the scene connects, see HEMSceneDelegate
     
     return YES;
 }
 
-- (BOOL)application:(UIApplication *)application
-            openURL:(NSURL *)url
-  sourceApplication:(NSString *)sourceApplication
-         annotation:(id)annotation {
+- (void)handleOpenURLContexts:(NSSet<UIOpenURLContext*>*)contexts {
+    for (UIOpenURLContext* context in contexts) {
+        [self openURL:[context URL]
+    sourceApplication:[[context options] sourceApplication]
+           annotation:[[context options] annotation]];
+    }
+}
+
+- (BOOL)openURL:(NSURL *)url
+sourceApplication:(NSString *)sourceApplication
+     annotation:(id)annotation {
+    UIApplication* application = [UIApplication sharedApplication];
     HEMFacebookService* fb = [HEMFacebookService new];
     if (![fb open:application url:url source:sourceApplication annotation:annotation]) {
         NSString* fullPath = [NSString stringWithFormat:@"%@%@", [url host], [url path]];
@@ -91,7 +99,7 @@ static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.edi
     return performed;
 }
 
-- (void)application:(UIApplication *)application performActionForShortcutItem:(UIApplicationShortcutItem *)shortcutItem completionHandler:(void (^)(BOOL))completionHandler {
+- (BOOL)handleShortcutItem:(UIApplicationShortcutItem *)shortcutItem {
     NSString *shortcutType = shortcutItem.type;
     DDLogDebug(@"incoming shortcut %@", shortcutType);
     BOOL handled = NO;
@@ -99,7 +107,7 @@ static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.edi
     if (action != HEMShortcutActionUnknown) {
         handled = [self performShortcutAction:action data:nil];
     }
-    completionHandler(handled);
+    return handled;
 }
 
 - (MainViewController*)mainViewController {
@@ -108,8 +116,10 @@ static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.edi
     return mainVC;
 }
 
-- (void)applicationDidBecomeActive:(UIApplication*)application {
-    [application clearBadgeFromNotification];
+// UIKit does not call applicationDidBecomeActive: on an app that uses scenes, so
+// HEMSceneDelegate calls this instead.
+- (void)handleDidBecomeActive {
+    [[UIApplication sharedApplication] clearBadgeFromNotification];
     if (![self deauthorizeIfNeeded]) {
         [self loadTheme];
         [self syncData];
@@ -213,11 +223,10 @@ static NSString* const HEMShortcutTypeEditAlarms = @"is.hello.sense.shortcut.edi
     return NO;
 }
 
-- (void)createAndShowWindow {
-    UIWindow* window = [UIWindow new];
-    if (CGSizeEqualToSize(window.bounds.size, CGSizeZero))
-        window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-    self.window = window;
+- (void)createAndShowWindowInScene:(UIWindowScene*)scene {
+    // The app delegate keeps owning the window, since the theme and several
+    // controllers look it up through [UIApplication delegate].
+    self.window = [[UIWindow alloc] initWithWindowScene:scene];
     // Without this the window is black, which shows wherever a controller's
     // view does not reach, such as behind the floating tab bar. The theme also
     // sets this when it is applied, but the window does not exist yet the first
@@ -363,6 +372,56 @@ fetchCompletionHandler:(nonnull void (^)(UIBackgroundFetchResult))completionHand
     [[HEMOnboardingService sharedService] reset];
     [[SENServiceDevice sharedService] reset];
     [SenseStyle reset];
+}
+
+@end
+
+#pragma mark - Scene
+
+// iOS 27 traps at launch in any app built with its SDK that has not adopted the
+// scene lifecycle. There is only ever one scene (see UIApplicationSceneManifest
+// in Sense-Info.plist), so this just forwards to the app delegate.
+@implementation HEMSceneDelegate
+
+- (HEMAppDelegate*)appDelegate {
+    return (HEMAppDelegate*) [[UIApplication sharedApplication] delegate];
+}
+
+- (UIWindow*)window {
+    return [[self appDelegate] window];
+}
+
+- (void)setWindow:(UIWindow*)window {
+    [[self appDelegate] setWindow:window];
+}
+
+- (void)scene:(UIScene*)scene
+willConnectToSession:(UISceneSession*)session
+      options:(UISceneConnectionOptions*)connectionOptions {
+    if (![scene isKindOfClass:[UIWindowScene class]]) {
+        return;
+    }
+    HEMAppDelegate* appDelegate = [self appDelegate];
+    [appDelegate createAndShowWindowInScene:(UIWindowScene*) scene];
+    // on a cold launch these arrive here and not through the methods below
+    [appDelegate handleOpenURLContexts:[connectionOptions URLContexts]];
+    if ([connectionOptions shortcutItem]) {
+        [appDelegate handleShortcutItem:[connectionOptions shortcutItem]];
+    }
+}
+
+- (void)sceneDidBecomeActive:(UIScene*)scene {
+    [[self appDelegate] handleDidBecomeActive];
+}
+
+- (void)scene:(UIScene*)scene openURLContexts:(NSSet<UIOpenURLContext*>*)URLContexts {
+    [[self appDelegate] handleOpenURLContexts:URLContexts];
+}
+
+- (void)windowScene:(UIWindowScene*)windowScene
+performActionForShortcutItem:(UIApplicationShortcutItem*)shortcutItem
+  completionHandler:(void (^)(BOOL))completionHandler {
+    completionHandler([[self appDelegate] handleShortcutItem:shortcutItem]);
 }
 
 @end

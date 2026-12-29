@@ -28,5 +28,7 @@ BOOL HEMIsIPhone6() {
 }
 
 CGRect HEMKeyWindowBounds() {
-    return [[[UIApplication sharedApplication] keyWindow] bounds];
+    // keyWindow can still be nil while the scene is connecting, which would hand
+    // back a zero rect to views laid out during launch
+    return [[[[UIApplication sharedApplication] delegate] window] bounds];
 }
